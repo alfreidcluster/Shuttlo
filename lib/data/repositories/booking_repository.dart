@@ -98,12 +98,16 @@ class BookingRepository {
     final endHour = startHour + duration;
     final totalAmount =
         Booking.calculateTotal(duration: duration, hourlyRate: hourlyRate);
-    final remaining =
-        Booking.calculateRemaining(totalAmount: totalAmount, dpAmount: dpAmount);
+    final effectiveDp = dpAmount.clamp(0, totalAmount);
+    final remaining = Booking.calculateRemaining(
+      totalAmount: totalAmount,
+      dpAmount: effectiveDp,
+    );
     final paymentStatus = Booking.derivePaymentStatus(
       totalAmount: totalAmount,
-      dpAmount: dpAmount,
+      dpAmount: effectiveDp,
     );
+    final cleanNotes = notes?.trim().isEmpty == true ? null : notes?.trim();
     final nowIso = DateTime.now().toIso8601String();
 
     return db.transaction((txn) async {
@@ -136,11 +140,11 @@ class BookingRepository {
         'end_hour': endHour,
         'hourly_rate': hourlyRate,
         'total_amount': totalAmount,
-        'dp_amount': dpAmount,
+        'dp_amount': effectiveDp,
         'remaining_amount': remaining,
         'payment_status': paymentStatus.label,
         'status': 'active',
-        'notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
+        'notes': cleanNotes,
         'created_at': nowIso,
         'updated_at': nowIso,
       };
@@ -168,12 +172,16 @@ class BookingRepository {
     final endHour = startHour + duration;
     final totalAmount =
         Booking.calculateTotal(duration: duration, hourlyRate: hourlyRate);
-    final remaining =
-        Booking.calculateRemaining(totalAmount: totalAmount, dpAmount: dpAmount);
+    final effectiveDp = dpAmount.clamp(0, totalAmount);
+    final remaining = Booking.calculateRemaining(
+      totalAmount: totalAmount,
+      dpAmount: effectiveDp,
+    );
     final paymentStatus = Booking.derivePaymentStatus(
       totalAmount: totalAmount,
-      dpAmount: dpAmount,
+      dpAmount: effectiveDp,
     );
+    final cleanNotes = notes?.trim().isEmpty == true ? null : notes?.trim();
     final nowIso = DateTime.now().toIso8601String();
 
     return db.transaction((txn) async {
@@ -204,10 +212,11 @@ class BookingRepository {
         endHour: endHour,
         hourlyRate: hourlyRate,
         totalAmount: totalAmount,
-        dpAmount: dpAmount,
+        dpAmount: effectiveDp,
         remainingAmount: remaining,
         paymentStatus: paymentStatus,
-        notes: notes?.trim().isEmpty == true ? null : notes?.trim(),
+        notes: cleanNotes,
+        clearNotes: cleanNotes == null,
         updatedAt: nowIso,
       );
 

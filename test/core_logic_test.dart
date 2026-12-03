@@ -155,6 +155,60 @@ void main() {
         isNull,
       );
     });
+
+    test('allows same court and hour on a different date and handles 24:00 boundary', () {
+      final lateBookings = [
+        _makeBooking(
+          id: 10,
+          courtId: 1,
+          date: '2026-12-02',
+          startHour: 22,
+          duration: 2, // 22:00 - 24:00
+        ),
+        _makeBooking(
+          id: 11,
+          courtId: 1,
+          date: '2026-12-02',
+          startHour: 19,
+          duration: 1, // 19:00 - 20:00
+        ),
+      ];
+
+      // Different date has no conflict
+      expect(
+        Booking.findConflict(
+          existingBookings: lateBookings,
+          date: '2026-12-03',
+          courtId: 1,
+          startHour: 22,
+          duration: 2,
+        ),
+        isNull,
+      );
+
+      // 20:00 - 22:00 fits cleanly between 19-20 and 22-24
+      expect(
+        Booking.findConflict(
+          existingBookings: lateBookings,
+          date: '2026-12-02',
+          courtId: 1,
+          startHour: 20,
+          duration: 2,
+        ),
+        isNull,
+      );
+
+      // Extending booking 11 (19:00) to 4 hours overlaps booking 10 (22:00) even with excludeBookingId=11
+      final conflict = Booking.findConflict(
+        existingBookings: lateBookings,
+        date: '2026-12-02',
+        courtId: 1,
+        startHour: 19,
+        duration: 4,
+        excludeBookingId: 11,
+      );
+      expect(conflict?.id, 10);
+    });
   });
 
   group('DP, remaining balance & automatic payment status', () {
@@ -201,6 +255,13 @@ void main() {
         Booking.derivePaymentStatus(totalAmount: total, dpAmount: 0),
         PaymentStatus.belumBayar,
       );
+    });
+
+    test('copyWith clearNotes clears existing notes cleanly', () {
+      final original = _makeBooking(notes: 'Bawa raket cadangan');
+      expect(original.notes, 'Bawa raket cadangan');
+      final cleared = original.copyWith(clearNotes: true);
+      expect(cleared.notes, isNull);
     });
   });
 
@@ -300,7 +361,7 @@ void main() {
   group('JSON backup export & restore round-trip integrity', () {
     final repo = BackupRepository(AppDatabase.instance);
 
-    test('exports, validates, and restores models without data loss', () {
+    test('exports, validates, and restores models including courts & settings without data loss', () {
       final customer = Customer(
         id: 1,
         name: 'Budi Santoso',
@@ -318,27 +379,29 @@ void main() {
         description: 'Token listrik',
         createdAt: '2026-12-02T09:30:00.000',
       );
+      const customCourt = Court(
+        id: 3,
+        name: 'VIP A',
+        hourlyRate: 120000,
+        isActive: false,
+        sortOrder: 3,
+      );
 
       final payload = repo.buildBackupPayload(
         courts: [
-          {
-            'id': 1,
-            'name': 'Lapangan 1',
-            'hourly_rate': 80000,
-            'is_active': 1,
-          },
-          {
-            'id': 2,
-            'name': 'Lapangan 2',
-            'hourly_rate': 80000,
-            'is_active': 1,
-          },
+          const Court(id: 1, name: 'Lapangan 1', sortOrder: 1).toMap(),
+          const Court(id: 2, name: 'Lapangan 2', sortOrder: 2).toMap(),
+          customCourt.toMap(),
         ],
         customers: [customer.toMap()],
         bookings: [booking.toMap()],
         expenses: [expense.toMap()],
         settings: [
-          {'key': 'default_hourly_rate', 'value': '80000'},
+          {'key': 'default_hourly_rate', 'value': '95000'},
+          {'key': 'hall_name', 'value': 'GOR Juara'},
+          {'key': 'payment_info', 'value': 'BCA 999888'},
+          {'key': 'open_hour', 'value': '8'},
+          {'key': 'close_hour', 'value': '23'},
         ],
         exportedAt: DateTime(2026, 12, 2, 12, 0),
       );
@@ -352,6 +415,9 @@ void main() {
         AppDatabase.schemaVersion,
       );
 
+      final restoredCourts = (validated['courts'] as List)
+          .map((e) => Court.fromMap(e as Map<String, dynamic>))
+          .toList();
       final restoredCustomer = Customer.fromMap(
         (validated['customers'] as List).first as Map<String, dynamic>,
       );
@@ -361,6 +427,16 @@ void main() {
       final restoredExpense = Expense.fromMap(
         (validated['expenses'] as List).first as Map<String, dynamic>,
       );
+      final restoredSettings = {
+        for (final row in validated['app_settings'] as List)
+          (row as Map<String, dynamic>)['key'] as String:
+              row['value'] as String,
+      };
+
+      expect(restoredCourts.length, 3);
+      expect(restoredCourts[2].name, 'VIP A');
+      expect(restoredCourts[2].hourlyRate, 120000);
+      expect(restoredCourts[2].isActive, isFalse);
 
       expect(restoredCustomer.id, customer.id);
       expect(restoredCustomer.name, customer.name);
@@ -376,6 +452,10 @@ void main() {
       expect(restoredExpense.category, expense.category);
       expect(restoredExpense.amount, expense.amount);
       expect(restoredExpense.description, expense.description);
+
+      expect(restoredSettings['hall_name'], 'GOR Juara');
+      expect(restoredSettings['open_hour'], '8');
+      expect(restoredSettings['close_hour'], '23');
     });
 
     test('formats backup filename as shuttlo-backup-YYYYMMDD-HHmm.json', () {
@@ -386,6 +466,10 @@ void main() {
     });
 
     test('rejects malformed or incompatible backup JSON', () {
+      expect(
+        () => repo.validateBackupJson('[]'),
+        throwsA(isA<FormatException>()),
+      );
       expect(
         () => repo.validateBackupJson('{"not":"valid"}'),
         throwsA(isA<FormatException>()),
@@ -498,6 +582,19 @@ void main() {
       expect(cancelled.isCompletedAt(DateTime(2026, 12, 2, 12, 0)), isFalse);
     });
 
+    test('handles 22:00-24:00 midnight rollover cleanly', () {
+      final lateSlot = _makeBooking(
+        id: 20,
+        courtId: 1,
+        date: '2026-12-02',
+        startHour: 22,
+        duration: 2,
+      );
+      expect(lateSlot.isActiveAt(DateTime(2026, 12, 2, 23, 59)), isTrue);
+      expect(lateSlot.isActiveAt(DateTime(2026, 12, 3, 0, 0)), isFalse);
+      expect(lateSlot.isCompletedAt(DateTime(2026, 12, 3, 0, 0)), isTrue);
+    });
+
     test('completed booking (10:00-11:00) checked at 12:00 leaves court free (0/2)', () {
       final summary = CourtOccupancySummary.compute(
         activeCourts: courts,
@@ -538,6 +635,43 @@ void main() {
       expect(summary.courtOccupancies[1]!.isOccupied, isTrue);
       expect(summary.courtOccupancies[1]!.activeBooking?.endHour, 12);
       expect(summary.courtOccupancies[2]!.isOccupied, isFalse);
+    });
+
+    test('transitions same-court occupancy cleanly across past, active, and upcoming bookings', () {
+      final dayBookings = [
+        _makeBooking(id: 30, courtId: 1, date: '2026-12-02', startHour: 8, duration: 2),
+        _makeBooking(id: 31, courtId: 1, date: '2026-12-02', startHour: 12, duration: 2),
+        _makeBooking(id: 32, courtId: 1, date: '2026-12-02', startHour: 18, duration: 2),
+      ];
+
+      // At 11:00 -> past 08-10 done, 12-14 upcoming
+      final at11 = CourtOccupancySummary.compute(
+        activeCourts: courts,
+        bookings: dayBookings,
+        now: DateTime(2026, 12, 2, 11, 0),
+      );
+      expect(at11.occupiedCourtsCount, 0);
+      expect(at11.courtOccupancies[1]!.isOccupied, isFalse);
+      expect(at11.courtOccupancies[1]!.nextBooking?.id, 31);
+
+      // At 12:30 -> 12-14 is active
+      final at1230 = CourtOccupancySummary.compute(
+        activeCourts: courts,
+        bookings: dayBookings,
+        now: DateTime(2026, 12, 2, 12, 30),
+      );
+      expect(at1230.occupiedCourtsCount, 1);
+      expect(at1230.courtOccupancies[1]!.activeBooking?.id, 31);
+
+      // At 15:00 -> 12-14 completed, 18-20 upcoming
+      final at15 = CourtOccupancySummary.compute(
+        activeCourts: courts,
+        bookings: dayBookings,
+        now: DateTime(2026, 12, 2, 15, 0),
+      );
+      expect(at15.occupiedCourtsCount, 0);
+      expect(at15.courtOccupancies[1]!.isOccupied, isFalse);
+      expect(at15.courtOccupancies[1]!.nextBooking?.id, 32);
     });
 
     test('upcoming booking (18:00-20:00) checked at 12:00 marks court free with earliest nextBooking', () {

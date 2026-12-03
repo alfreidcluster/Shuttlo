@@ -37,6 +37,7 @@ class _CustomerFormSheetState extends ConsumerState<CustomerFormSheet> {
   late final TextEditingController _phoneController;
   late final TextEditingController _notesController;
   bool _isSaving = false;
+  String? _errorMessage;
 
   bool get _isEditing => widget.existing != null;
 
@@ -63,7 +64,10 @@ class _CustomerFormSheetState extends ConsumerState<CustomerFormSheet> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isSaving = true);
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
     try {
       final saved = await ref
           .read(customerRepositoryProvider)
@@ -75,6 +79,10 @@ class _CustomerFormSheetState extends ConsumerState<CustomerFormSheet> {
           );
       ref.read(dataVersionProvider.notifier).bump();
       if (mounted) Navigator.of(context).pop(saved);
+    } on StateError catch (e) {
+      if (mounted) setState(() => _errorMessage = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _errorMessage = 'Gagal menyimpan pelanggan: $e');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -129,6 +137,37 @@ class _CustomerFormSheetState extends ConsumerState<CustomerFormSheet> {
                       ),
                     ],
                   ),
+                  if (_errorMessage != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.dangerSoft,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.dangerBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: AppColors.danger,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _errorMessage!,
+                              style: AppTypography.bodyCaption.copyWith(
+                                color: AppColors.danger,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _nameController,

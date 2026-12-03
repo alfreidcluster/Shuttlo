@@ -44,6 +44,16 @@ class CustomerRepository {
     final nowIso = DateTime.now().toIso8601String();
 
     if (id != null) {
+      final conflict = await db.query(
+        'customers',
+        columns: ['id'],
+        where: 'phone = ? AND id != ?',
+        whereArgs: [normalized, id],
+        limit: 1,
+      );
+      if (conflict.isNotEmpty) {
+        throw StateError('Nomor WhatsApp sudah terdaftar pada pelanggan lain.');
+      }
       await db.update(
         'customers',
         {

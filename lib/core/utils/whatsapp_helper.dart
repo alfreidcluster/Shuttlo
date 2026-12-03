@@ -116,21 +116,29 @@ abstract final class WhatsAppHelper {
       courtName: courtName,
     );
     if (uri == null) return false;
-    return launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication,
-      webOnlyWindowName: '_blank',
-    );
+    try {
+      return await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<bool> openDirectChat(String phone, {String? name}) async {
     final uri = buildDirectChatUri(phone, name: name);
     if (uri == null) return false;
-    return launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication,
-      webOnlyWindowName: '_blank',
-    );
+    try {
+      return await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<void> shareReceipt(

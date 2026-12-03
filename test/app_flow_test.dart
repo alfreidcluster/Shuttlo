@@ -502,21 +502,50 @@ class _FakeCustomerRepository implements CustomerRepository {
     String? notes,
   }) async {
     final normalized = PhoneFormatter.normalize(phone);
+    final trimmedNotes = notes?.trim().isEmpty == true ? null : notes?.trim();
     final nowIso = DateTime.now().toIso8601String();
+    if (id != null) {
+      final hasConflict = store.customers.any(
+        (c) => c.id != id && c.phone == normalized,
+      );
+      if (hasConflict) {
+        throw StateError('Nomor WhatsApp sudah terdaftar pada pelanggan lain.');
+      }
+      final idx = store.customers.indexWhere((c) => c.id == id);
+      final updated = Customer(
+        id: id,
+        name: name.trim(),
+        phone: normalized,
+        notes: trimmedNotes,
+        createdAt: idx >= 0 ? store.customers[idx].createdAt : nowIso,
+        updatedAt: nowIso,
+      );
+      if (idx >= 0) store.customers[idx] = updated;
+      return updated;
+    }
+
+    final existingIdx =
+        store.customers.indexWhere((c) => c.phone == normalized);
+    if (existingIdx >= 0) {
+      final existing = store.customers[existingIdx];
+      final updated = existing.copyWith(
+        name: name.trim(),
+        notes: trimmedNotes ?? existing.notes,
+        updatedAt: nowIso,
+      );
+      store.customers[existingIdx] = updated;
+      return updated;
+    }
+
     final customer = Customer(
-      id: id ?? store._nextCustomerId++,
+      id: store._nextCustomerId++,
       name: name.trim(),
       phone: normalized,
-      notes: notes,
+      notes: trimmedNotes,
       createdAt: nowIso,
       updatedAt: nowIso,
     );
-    final idx = store.customers.indexWhere((c) => c.id == customer.id);
-    if (idx >= 0) {
-      store.customers[idx] = customer;
-    } else {
-      store.customers.add(customer);
-    }
+    store.customers.add(customer);
     return customer;
   }
 }
@@ -880,7 +909,7 @@ Future<void> _runFullAppFlow(
   await addDirectoryCustomer('Budi Santoso', '081233334444');
   await addDirectoryCustomer('Citra Lestari', '081255556666');
 
-  // Filter via sticky search bar
+  // Filter via sticky search bar by name, then by phone substring
   await tester.enterText(
     find.byType(TextField),
     'Budi',
@@ -889,10 +918,48 @@ Future<void> _runFullAppFlow(
   expect(find.text('Budi Santoso'), findsOneWidget);
   expect(find.text('Andi Pratama'), findsNothing);
 
+  await tester.enterText(
+    find.byType(TextField),
+    '8125555',
+  );
+  await tester.pumpAndSettle();
+  expect(find.text('Citra Lestari'), findsOneWidget);
+  expect(find.text('Budi Santoso'), findsNothing);
+
   await tester.tap(find.byTooltip('Hapus pencarian'));
   await tester.pumpAndSettle();
   expect(find.text('Andi Pratama'), findsOneWidget);
   expect(find.text('Citra Lestari'), findsOneWidget);
+
+  // Edit Budi Santoso: first test duplicate phone guard, then save updated name & notes
+  await tester.tap(find.byTooltip('Opsi Budi Santoso'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Ubah'));
+  await tester.pumpAndSettle();
+  expect(find.text('Ubah Pelanggan'), findsOneWidget);
+  await tester.enterText(
+    find.widgetWithText(TextFormField, 'No. HP / WhatsApp *'),
+    '081211112222', // Andi Pratama's phone
+  );
+  await tester.tap(find.text('Simpan Perubahan'));
+  await tester.pumpAndSettle();
+  expect(
+    find.text('Nomor WhatsApp sudah terdaftar pada pelanggan lain.'),
+    findsOneWidget,
+  );
+
+  // Restore Budi's phone and update name
+  await tester.enterText(
+    find.widgetWithText(TextFormField, 'No. HP / WhatsApp *'),
+    '081233334444',
+  );
+  await tester.enterText(
+    find.widgetWithText(TextFormField, 'Nama Pelanggan *'),
+    'Budi Santoso VIP',
+  );
+  await tester.tap(find.text('Simpan Perubahan'));
+  await tester.pumpAndSettle();
+  expect(find.text('Budi Santoso VIP'), findsOneWidget);
 
   // Return to MoreScreen -> verify count badge is 4 and preview caps at 3 customers
   await tester.pageBack();

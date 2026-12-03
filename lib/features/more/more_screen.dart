@@ -42,34 +42,10 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
   }
 
   Future<void> _editDefaultRate(int currentRate) async {
-    final controller = TextEditingController(text: currentRate.toString());
     final nextRate = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tarif Default Lapangan'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Tarif per Jam (Rp)'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final rate = CurrencyFormatter.parseDigits(controller.text);
-              if (rate > 0) Navigator.of(ctx).pop(rate);
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
+      builder: (_) => _DefaultRateDialog(initialRate: currentRate),
     );
-    controller.dispose();
 
     if (nextRate != null && nextRate > 0) {
       await ref.read(defaultHourlyRateProvider.notifier).updateRate(nextRate);
@@ -1572,6 +1548,58 @@ class _SettingsGroupRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DefaultRateDialog extends StatefulWidget {
+  const _DefaultRateDialog({required this.initialRate});
+
+  final int initialRate;
+
+  @override
+  State<_DefaultRateDialog> createState() => _DefaultRateDialogState();
+}
+
+class _DefaultRateDialogState extends State<_DefaultRateDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialRate.toString());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tarif Default Lapangan'),
+      content: TextField(
+        controller: _controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        autofocus: true,
+        decoration: const InputDecoration(labelText: 'Tarif per Jam (Rp)'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final rate = CurrencyFormatter.parseDigits(_controller.text);
+            if (rate > 0) Navigator.of(context).pop(rate);
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
     );
   }
 }

@@ -68,52 +68,12 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
 
   Future<void> _showPartialPaymentDialog() async {
     if (_booking.id == null) return;
-    final controller = TextEditingController(
-      text: _booking.remainingAmount.toString(),
-    );
-
     final added = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tambah Pembayaran'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Sisa tagihan: ${CurrencyFormatter.format(_booking.remainingAmount)}',
-              style: AppTypography.bodySecondary,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Nominal Tambahan (Rp)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final amt = CurrencyFormatter.parseDigits(controller.text);
-              if (amt > 0) {
-                Navigator.of(ctx).pop(amt);
-              }
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
+      builder: (_) => _PartialPaymentDialog(
+        remainingAmount: _booking.remainingAmount,
       ),
     );
-    controller.dispose();
 
     if (added == null || added <= 0) return;
     setState(() => _isBusy = true);
@@ -207,13 +167,21 @@ class _BookingDetailSheetState extends ConsumerState<BookingDetailSheet> {
   }
 
   Future<void> _shareReceipt() async {
-    final profile = await ref.read(hallProfileProvider.future);
-    await WhatsAppHelper.shareReceipt(
-      _booking,
-      hallName: profile.hallName,
-      paymentInfo: profile.paymentInfo,
-      courtName: _resolvedCourtName(),
-    );
+    try {
+      final profile = await ref.read(hallProfileProvider.future);
+      await WhatsAppHelper.shareReceipt(
+        _booking,
+        hallName: profile.hallName,
+        paymentInfo: profile.paymentInfo,
+        courtName: _resolvedCourtName(),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal membagikan nota: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -572,4 +540,73 @@ class _DashedLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PartialPaymentDialog extends StatefulWidget {
+  const _PartialPaymentDialog({required this.remainingAmount});
+
+  final int remainingAmount;
+
+  @override
+  State<_PartialPaymentDialog> createState() => _PartialPaymentDialogState();
+}
+
+class _PartialPaymentDialogState extends State<_PartialPaymentDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: widget.remainingAmount.toString(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tambah Pembayaran'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Sisa tagihan: ${CurrencyFormatter.format(widget.remainingAmount)}',
+            style: AppTypography.bodySecondary,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Nominal Tambahan (Rp)',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final amt = CurrencyFormatter.parseDigits(_controller.text);
+            if (amt > 0) {
+              Navigator.of(context).pop(amt);
+            }
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
 }

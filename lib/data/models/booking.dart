@@ -174,6 +174,7 @@ class Booking {
     PaymentStatus? paymentStatus,
     String? status,
     String? notes,
+    bool clearNotes = false,
     String? createdAt,
     String? updatedAt,
   }) {
@@ -194,7 +195,7 @@ class Booking {
       remainingAmount: remainingAmount ?? this.remainingAmount,
       paymentStatus: paymentStatus ?? this.paymentStatus,
       status: status ?? this.status,
-      notes: notes ?? this.notes,
+      notes: clearNotes ? null : (notes ?? this.notes),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
